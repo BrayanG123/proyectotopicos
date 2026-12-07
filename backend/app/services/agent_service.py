@@ -1,7 +1,7 @@
 """
 Agente de reseñas.
 
-Patron 7 - Router y especialistas: una primera llamada a Claude decide la
+Patron 7 - Router y especialistas: una primera llamada a Gemini decide la
 ruta (analizar una reseña, consultar el modelo, pedir informacion o
 rechazar por fuera de alcance).
 
@@ -19,7 +19,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
-import anthropic
+import httpx2  # el SDK de Gemini lanza estos errores de red
+from dotenv import load_dotenv
+from google import genai
+from google.genai import errors, types
 from pydantic import BaseModel
 
 from app.core.config import PROJECT_ROOT
@@ -27,9 +30,9 @@ from app.services import model_service, report_service
 
 logger = logging.getLogger(__name__)
 
-MODEL = os.getenv("AGENT_MODEL", "claude-opus-5-5")
-# Si Claude rechaza una solicitud, la API la reintenta con otro modelo.
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# .env (ignorado por git) en la raiz: GEMINI_API_KEY y, opcional, AGENT_MODEL.
+load_dotenv(PROJECT_ROOT / ".env")
+MODEL = os.getenv("AGENT_MODEL", "gemini-3.5-flash-lite")
 MAX_TOOL_CALLS = 2
 LOG_PATH = PROJECT_ROOT / "logs" / "agent_runs.jsonl"
 
@@ -55,7 +58,7 @@ class Decision(BaseModel):
 
 
 class LLMNoDisponible(Exception):
-    """Claude no respondio: credenciales, red o servicio."""
+    """Gemini no respondio: credenciales, red o servicio."""
 
 
 ROUTER_SYSTEM = """Eres el router de un asistente de reseñas de productos en español.
@@ -80,62 +83,50 @@ METRICAS_SYSTEM = """Respondes preguntas sobre un modelo que predice de 1 a 5 es
 reseñas en español. Usa solo las metricas JSON que recibes; si algo no esta ahi, dilo. \
 Responde en español, en pocas frases y en texto plano, citando los valores."""
 
-_client: anthropic.Anthropic | None = None
+_client: genai.Client | None = None
 
 
-def _cliente() -> anthropic.Anthropic:
+def _cliente() -> genai.Client:
     global _client
     if _client is None:
-        _client = anthropic.Anthropic(timeout=60.0)
+        try:  # lee GEMINI_API_KEY del entorno
+            _client = genai.Client(http_options=types.HttpOptions(timeout=60_000))
+        except ValueError as e:
+            raise LLMNoDisponible("Falta configurar GEMINI_API_KEY.") from e
     return _client
 
 
-def _llamar_claude(fn):
-    """Traduce los errores del SDK a un unico error para la API."""
+def _generar(system: str, contenido: str, **config) -> types.GenerateContentResponse:
+    """Una llamada a Gemini; traduce sus errores a un unico error para la API."""
     try:
-        return fn()
-    except anthropic.AuthenticationError as e:
-        raise LLMNoDisponible("Credencial de Anthropic invalida.") from e
-    except anthropic.RateLimitError as e:
-        raise LLMNoDisponible("Limite de uso de Claude alcanzado.") from e
-    except anthropic.APIConnectionError as e:
-        raise LLMNoDisponible("No hay conexion con Claude.") from e
-    except anthropic.APIStatusError as e:
-        raise LLMNoDisponible(f"Claude respondio con error {e.status_code}.") from e
-    except anthropic.AnthropicError as e:  # p. ej. sin credenciales configuradas
-        raise LLMNoDisponible(str(e)) from e
+        return _cliente().models.generate_content(
+            model=MODEL,
+            contents=contenido,
+            config=types.GenerateContentConfig(system_instruction=system, **config),
+        )
+    except errors.APIError as e:
+        if e.code == 429:
+            raise LLMNoDisponible("Limite de uso de Gemini alcanzado.") from e
+        raise LLMNoDisponible(f"Gemini respondio con error {e.code}: {e.message}") from e
+    except httpx2.TransportError as e:
+        raise LLMNoDisponible("No hay conexion con Gemini.") from e
 
 
 def decidir_ruta(mensaje: str) -> Decision:
-    """Llamada 1: el router elige la ruta."""
-    response = _llamar_claude(lambda: _cliente().beta.messages.parse(
-        model=MODEL,
-        max_tokens=2000,
-        betas=[FALLBACK_BETA],
-        fallbacks="default",
-        output_config={"effort": "low"},
-        system=ROUTER_SYSTEM,
-        messages=[{"role": "user", "content": mensaje}],
-        output_format=Decision,
-    ))
-    if response.stop_reason == "refusal" or response.parsed_output is None:
-        return Decision(ruta="fuera_de_alcance", motivo="El modelo rechazo la solicitud",
+    """Llamada 1: el router elige la ruta con salida estructurada."""
+    response = _generar(ROUTER_SYSTEM, mensaje,
+                        response_mime_type="application/json",
+                        response_schema=Decision)
+    # Si Gemini bloquea la respuesta, parsed queda vacio.
+    if not isinstance(response.parsed, Decision):
+        return Decision(ruta="fuera_de_alcance", motivo="El modelo no devolvio una decision",
                         resena=None, pregunta=None)
-    return response.parsed_output
+    return response.parsed
 
 
 def redactar(system: str, contenido: str) -> str:
     """Llamada 2: redacta la respuesta con el resultado de la herramienta."""
-    response = _llamar_claude(lambda: _cliente().beta.messages.create(
-        model=MODEL,
-        max_tokens=4000,
-        betas=[FALLBACK_BETA],
-        fallbacks="default",
-        output_config={"effort": "low"},
-        system=system,
-        messages=[{"role": "user", "content": contenido}],
-    ))
-    texto = "".join(b.text for b in response.content if b.type == "text").strip()
+    texto = (_generar(system, contenido).text or "").strip()
     return texto or "No pude redactar una respuesta."
 
 

@@ -187,14 +187,15 @@ npm run dev
 
 ### 8. Agente de IA (proyecto final)
 
-El agente usa Claude a través del SDK `anthropic` (ya incluido en `requirements.txt`).
-Antes de iniciar FastAPI, configura la credencial en la misma terminal:
+El agente usa Gemini a través del SDK `google-genai` (ya incluido en `requirements.txt`).
+Crea un archivo `.env` en la raíz del repositorio (git lo ignora, no se sube) con tu clave de Google AI Studio:
 
-```powershell
-ant auth login   # o bien: $env:ANTHROPIC_API_KEY = "sk-ant-..."
+```text
+GEMINI_API_KEY=tu_clave
+AGENT_MODEL=gemini-3.5-flash-lite
 ```
 
-Opcional: `$env:AGENT_MODEL = "claude-haiku-5-5"` para usar un modelo más barato (por defecto `claude-opus-5-5`).
+`AGENT_MODEL` es opcional; por defecto se usa `gemini-3.5-flash-lite`. FastAPI lee el `.env` al iniciar.
 
 El panel **Asistente de reseñas** de la web llama a `POST /api/v1/agent`. Cada ejecución se guarda en `logs/agent_runs.jsonl`. El diseño, los patrones y la matriz de pruebas están en [docs/AGENTE.md](docs/AGENTE.md).
 

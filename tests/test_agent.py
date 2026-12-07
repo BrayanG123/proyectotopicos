@@ -1,5 +1,5 @@
 """
-Los cinco escenarios del enunciado, con Claude simulado
+Los cinco escenarios del enunciado, con Gemini simulado
 (las pruebas no gastan tokens ni necesitan credenciales).
 """
 import json
@@ -94,7 +94,7 @@ def test_entrada_invalida_se_rechaza_sin_llamar_al_llm(monkeypatch):
 
 def test_llm_caido_devuelve_503(monkeypatch, agente_simulado):
     def sin_llm(mensaje):
-        raise LLMNoDisponible("No hay conexion con Claude.")
+        raise LLMNoDisponible("No hay conexion con Gemini.")
     monkeypatch.setattr(agent_service, "decidir_ruta", sin_llm)
     r = preguntar("Analiza: llego roto")
     assert r.status_code == 503

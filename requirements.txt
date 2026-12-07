@@ -19,7 +19,7 @@ uvicorn==0.34.0
 pydantic==2.10.4
 
 # Agente de IA (proyecto final)
-anthropic>=2.17,<3
+google-genai>=3.7,<4
 
 # Pruebas automatizadas
 pytest==8.3.4
