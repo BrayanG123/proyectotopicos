@@ -185,6 +185,19 @@ npm install
 npm run dev
 ```
 
+### 8. Agente de IA (proyecto final)
+
+El agente usa Claude a través del SDK `anthropic` (ya incluido en `requirements.txt`).
+Antes de iniciar FastAPI, configura la credencial en la misma terminal:
+
+```powershell
+ant auth login   # o bien: $env:ANTHROPIC_API_KEY = "sk-ant-..."
+```
+
+Opcional: `$env:AGENT_MODEL = "claude-haiku-5-5"` para usar un modelo más barato (por defecto `claude-opus-5-5`).
+
+El panel **Asistente de reseñas** de la web llama a `POST /api/v1/agent`. Cada ejecución se guarda en `logs/agent_runs.jsonl`. El diseño, los patrones y la matriz de pruebas están en [docs/AGENTE.md](docs/AGENTE.md).
+
 ## Endpoints previstos
 
 | Método | Endpoint | Descripción |

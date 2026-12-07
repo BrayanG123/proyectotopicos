@@ -4,6 +4,7 @@ import { obtenerPreprocesamiento, obtenerPrediccion } from "./services/reviews";
 import type { PreprocessResponse, PredictResponse } from "./services/reviews";
 
 import PanelMetricas from "./components/PanelMetricas";
+import PanelAgente from "./components/PanelAgente";
 
 const ETIQUETAS_METODO = {
   stemming: 'Raices mediante stemming',
@@ -339,6 +340,8 @@ function App() {
               </section>
             )}
           </div>
+
+            <PanelAgente/>
 
             <PanelMetricas/>
 
