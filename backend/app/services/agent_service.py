@@ -90,7 +90,11 @@ def _cliente() -> genai.Client:
     global _client
     if _client is None:
         try:  # lee GEMINI_API_KEY del entorno
-            _client = genai.Client(http_options=types.HttpOptions(timeout=60_000))
+            # Reintenta errores temporales de Gemini (429, 5xx como "high demand").
+            _client = genai.Client(http_options=types.HttpOptions(
+                timeout=60_000,
+                retry_options=types.HttpRetryOptions(attempts=4, max_delay=8),
+            ))
         except ValueError as e:
             raise LLMNoDisponible("Falta configurar GEMINI_API_KEY.") from e
     return _client
